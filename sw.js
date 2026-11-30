@@ -1,7 +1,7 @@
 // ERT Field Assistant service worker: makes the app installable and usable offline.
 // The app shell is cached on install; the Leaflet library is cached the first time it loads.
 // Satellite map tiles are NOT cached (they need a connection).
-const CACHE = "ert-field-assistant-v1";
+const CACHE = "ert-field-assistant-v2";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png"];
 
 self.addEventListener("install", e => {

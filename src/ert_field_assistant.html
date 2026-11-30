@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="console">
+<html lang="en" data-theme="sunlight">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
@@ -30,16 +30,37 @@
     --sans: -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   }
   html[data-theme="sunlight"]{
-    --bg: #f6f3e9;
-    --panel: #ece6d3;
-    --panel-raised: #fffdf6;
-    --line: #a89f84;
-    --text: #1a1a14;
-    --text-dim: #57523f;
-    --amber: #8a4b00;
-    --teal: #006358;
-    --danger: #9c261b;
+    /* Outdoor / direct-sunlight theme: white ground, black text, heavy borders, deep saturated accents */
+    --bg: #ffffff;
+    --panel: #f3f4f6;
+    --panel-raised: #ffffff;
+    --line: #4a4a4a;
+    --text: #000000;
+    --text-dim: #262626;
+    --amber: #8f3a00;
+    --teal: #00574c;
+    --danger: #a30000;
   }
+  html[data-theme="sunlight"] body{ font-weight:500; }
+  html[data-theme="sunlight"] input[type="text"],
+  html[data-theme="sunlight"] input[type="number"],
+  html[data-theme="sunlight"] select{ background:#fff; border:2px solid #1f1f1f; font-weight:600; font-size:15px; }
+  html[data-theme="sunlight"] input:focus,
+  html[data-theme="sunlight"] select:focus{ border-color: var(--amber); box-shadow:0 0 0 2px rgba(143,58,0,.35); }
+  html[data-theme="sunlight"] .btn{ border-width:2px; border-color:#1f1f1f; }
+  html[data-theme="sunlight"] .btn.primary{ background:#8f3a00; border-color:#000; color:#fff; }
+  html[data-theme="sunlight"] .btn:disabled{ opacity:1; background:#d4d4d4; border-color:#7a7a7a; color:#555; }
+  html[data-theme="sunlight"] label{ color:#000; font-weight:700; }
+  html[data-theme="sunlight"] .hint,
+  html[data-theme="sunlight"] .status-line{ color:#1a1a1a; font-size:11px; font-weight:500; }
+  html[data-theme="sunlight"] .status-line.err{ color: var(--danger); font-weight:700; }
+  html[data-theme="sunlight"] .status-line.ok{ color: var(--teal); font-weight:700; }
+  html[data-theme="sunlight"] table.log{ font-size:12px; font-weight:600; }
+  html[data-theme="sunlight"] .spacing-readout{ background:#fff3e0; border:2px solid #1f1f1f; border-left:6px solid var(--amber); font-size:12.5px; font-weight:600; }
+  html[data-theme="sunlight"] .lcd{ background:#fff; border:3px solid #000; }
+  html[data-theme="sunlight"] .lcd .lbl,
+  html[data-theme="sunlight"] .lcd .unit{ color:#000; font-weight:700; }
+  html[data-theme="sunlight"] .lcd .val{ color:#000; text-shadow:none; font-weight:800; font-size:30px; }
   *{ box-sizing:border-box; -webkit-tap-highlight-color: transparent; }
   html,body{ height:100%; margin:0; }
   body{
@@ -326,7 +347,6 @@
     align-items:baseline;
     justify-content:space-between;
   }
-  html[data-theme="sunlight"] .lcd{ background:#0d1a15; }
   .lcd .lbl{ font-family: var(--mono); font-size:10px; color:#4f8f7c; letter-spacing:0.08em; text-transform:uppercase; }
   .lcd .val{
     font-family: var(--mono);
@@ -1235,14 +1255,20 @@ const ERTInv = (function(){
   let editingRowId = null; // Station Log: id of the row currently open in inline-edit mode, if any
 
   // ---------------- theme ----------------
-  const prefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
-  applyTheme(prefersLight ? "sunlight" : "console");
+  // Default is the high-contrast Sunlight theme (field use outdoors); the choice is remembered when storage is available.
+  let savedTheme = null;
+  try { savedTheme = localStorage.getItem("ertTheme"); } catch(e){}
+  applyTheme(savedTheme === "console" ? "console" : "sunlight");
   el("themeToggle").addEventListener("click", () => {
     const cur = document.documentElement.getAttribute("data-theme");
-    applyTheme(cur === "sunlight" ? "console" : "sunlight");
+    const next = cur === "sunlight" ? "console" : "sunlight";
+    applyTheme(next);
+    try { localStorage.setItem("ertTheme", next); } catch(e){}
   });
   function applyTheme(theme){
     document.documentElement.setAttribute("data-theme", theme);
+    const tc = document.querySelector('meta[name="theme-color"]');
+    if (tc) tc.setAttribute("content", theme === "sunlight" ? "#ffffff" : "#14170f");
     el("themeLabel").textContent = theme === "sunlight" ? "Sunlight Mode" : "Console Mode";
     el("themeIcon").textContent = theme === "sunlight" ? "☀" : "◐";
   }

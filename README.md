@@ -26,3 +26,9 @@ Open the app from its web link (GitHub Pages: Settings → Pages → deploy from
 - **iPhone / iPad (Safari):** tap Share → **Add to Home Screen**.
 
 Once installed it opens like a normal app and keeps working without a connection (the satellite map still needs internet).
+
+## Autosave and updates
+
+- **Autosave:** every reading, setting and half-typed entry is saved on the device continuously and restored on the next launch. Files are only downloaded when you press an export or backup button.
+- **Updates:** installed copies check for a new version on launch, on return to the app and every 30 minutes, then show a "New version available" pop-up with an **Update now** button.
+- **Releasing an update:** after publishing new files, change the `CACHE` name in `sw.js` (for example `ert-field-assistant-v3` to `v4`). Installed apps detect the change and show the pop-up.

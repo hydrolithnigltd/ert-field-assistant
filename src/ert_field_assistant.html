@@ -316,6 +316,15 @@
     padding:12px 14px; font-family: var(--mono); font-size:11.5px; line-height:1.55; box-shadow:0 6px 24px rgba(0,0,0,0.35);
   }
   .install-hint.show{ display:block; }
+  .update-banner{
+    display:none; position:fixed; left:12px; right:12px; top:12px; z-index:3100;
+    background: var(--panel-raised); color: var(--text); border:2px solid var(--amber); border-radius:8px;
+    padding:12px 14px; font-family: var(--sans); font-size:14px; line-height:1.45; box-shadow:0 8px 28px rgba(0,0,0,0.4);
+  }
+  .update-banner.show{ display:block; }
+  .update-banner b{ display:block; font-size:15px; margin-bottom:2px; }
+  .update-banner .ub-actions{ display:flex; gap:8px; margin-top:10px; }
+  .update-banner .ub-actions .btn{ flex:1; width:auto; padding:9px 10px; }
   .install-hint button{ float:right; margin-left:10px; background:none; border:none; color: var(--text-dim); font-size:15px; cursor:pointer; }
 
   /* ---------- GPS readout ---------- */
@@ -536,13 +545,19 @@
     <h1>ERT Field Assistant</h1>
     <div class="sub">Live station capture</div>
     <div class="topbar-right">
-      <div class="topbar-version" title="ERT Field Assistant">v1.0.0 &nbsp;·&nbsp; &copy; 2026 Asije Labs</div>
+      <div class="topbar-version" title="ERT Field Assistant">v1.1.0 &nbsp;·&nbsp; &copy; 2026 Asije Labs</div>
       <button class="install-btn" id="btnInstall" type="button" title="Install ERT Field Assistant on this device">⬇ Install App</button>
       <div class="theme-toggle" id="themeToggle">
         <span id="themeLabel">Console Mode</span>
         <span class="icon" id="themeIcon">◐</span>
       </div>
     </div>
+  </div>
+
+  <div class="update-banner" id="updateBanner" role="alert">
+    <b>New version available</b>
+    <span id="updateBannerText">An updated ERT Field Assistant is ready. Your readings are saved on this device and will still be here after the update.</span>
+    <div class="ub-actions"><button type="button" class="btn primary" id="btnUpdateNow">Update now</button><button type="button" class="btn" id="btnUpdateLater">Later</button></div>
   </div>
 
   <div class="install-hint" id="installHint"><button type="button" id="installHintClose" aria-label="Close">✕</button><span id="installHintText"></span></div>
@@ -763,17 +778,12 @@
       <!-- 08 Settings -->
       <div class="block">
         <p class="block-label"><span class="lead">08 · Settings</span></p>
-        <div class="checkbox-row">
-          <input type="checkbox" id="autoBackupToggle" checked>
-          <label style="margin:0;" for="autoBackupToggle">Auto-backup every 10 stations</label>
-        </div>
-        <div class="hint">
-          Browser local storage isn't available in this environment, so "silent" auto-backup works by downloading a timestamped JSON snapshot to your device every 10 logged stations — no dialog, no interruption. It uses the same format as Session Save, so any backup can be reopened with Resume Session.
-        </div>
-        <div class="hint" id="lastBackupReadout">No auto-backup yet.</div>
+        <div class="hint" style="font-size:12px;"><b>Autosave is on.</b> Every reading, setting and form entry is saved continuously on this device, so closing the app, losing signal or a flat battery will not lose your work. Nothing is downloaded until you press an export or backup button.</div>
+        <div class="hint" id="autosaveReadout">Autosave: waiting for the first entry.</div>
         <div class="btn-row" style="margin-top:8px;">
           <button class="btn" id="btnDownloadBackup">💾 Download Backup Now</button>
         </div>
+        <div class="hint" id="lastBackupReadout">No backup downloaded yet.</div>
         <div class="status-line" id="settingsStatus"></div>
       </div>
 
@@ -1876,11 +1886,6 @@ const ERTInv = (function(){
       ? `Station logged (ρₐ = ${rho.toFixed(2)} Ω·m, Mₐ = ${chargeability} ${chargeability_unit}).`
       : `Station logged (ρₐ = ${rho.toFixed(2)} Ω·m).`, "ok");
 
-    // Silent background backup: every 10th completed station entry, if enabled.
-    if (el("autoBackupToggle").checked && state.rows.length > 0 && state.rows.length % 10 === 0){
-      triggerBackup(true);
-    }
-
     // Prime the form for the next station: carry spacing/n forward, suggest next midpoint,
     // clear the resistance, IP, and elevation readings (all per-station measurements, not
     // carried forward). In live-GPS mode, require a fresh fix (the crew has moved on);
@@ -1983,6 +1988,7 @@ const ERTInv = (function(){
 
   function renderLog(){
     updateLogTableIPVisibility();
+    if (typeof scheduleAutosave === "function") scheduleAutosave();
     const tbody = document.querySelector("#logTable tbody");
     tbody.innerHTML = "";
     el("logCount").textContent = `${state.rows.length} recorded`;
@@ -2326,12 +2332,9 @@ const ERTInv = (function(){
   }
 
   // ================= 08 Settings: backups =================
-  // "Silent local storage" isn't available here (browser localStorage/sessionStorage
-  // don't work in this environment), so the automatic and manual backups both work
-  // the same way: download a timestamped JSON snapshot — same schema as Session
-  // Save, so any backup file can be reopened directly with Resume Session.
-  let lastAutoBackupCount = 0;
-
+  // Work is autosaved on the device continuously (see "autosave" below). A backup file is only
+  // downloaded when the user presses the button; it uses the Session Save format, so any backup
+  // can be reopened with Resume Session.
   function backupFilename(){
     const d = new Date();
     const pad = n => String(n).padStart(2, "0");
@@ -2339,9 +2342,9 @@ const ERTInv = (function(){
     return `survey_backup_${stamp}.json`;
   }
 
-  function triggerBackup(isAuto){
+  function triggerBackup(){
     if (!state.rows.length){
-      if (!isAuto) setStatus("settingsStatus", "Nothing to back up yet — log at least one station first.", "err");
+      setStatus("settingsStatus", "Nothing to back up yet — log at least one station first.", "err");
       return;
     }
     const payload = {
@@ -2356,12 +2359,44 @@ const ERTInv = (function(){
     download(JSON.stringify(payload, null, 2), filename, "application/json");
     const stampText = new Date().toLocaleTimeString();
     el("lastBackupReadout").textContent = `Last backup: ${filename} · ${state.rows.length} stations · ${stampText}`;
-    setStatus("settingsStatus", isAuto
-      ? `Auto-backup saved silently (${state.rows.length} stations).`
-      : "Backup downloaded.", "ok");
+    setStatus("settingsStatus", "Backup downloaded.", "ok");
   }
 
-  el("btnDownloadBackup").addEventListener("click", () => triggerBackup(false));
+  el("btnDownloadBackup").addEventListener("click", () => triggerBackup());
+
+  function applySession(data){
+    if (!data || !Array.isArray(data.rows)) throw new Error("Invalid session file.");
+      const validTypes = ["Wenner","Schlumberger","Wenner-Schlumberger","Dipole-Dipole","Pole-Dipole","Pole-Pole"];
+      const validSurveyTypes = ["Resistivity Only","Resistivity + IP"];
+      const validChargeUnits = ["mV/V","mrad"];
+      state.projectName = data.projectName || "Untitled Project";
+      state.surveyLocation = data.surveyLocation || "Field Location";
+      state.arrayType = validTypes.includes(data.arrayType) ? data.arrayType : "Wenner";
+      state.surveyType = validSurveyTypes.includes(data.surveyType) ? data.surveyType : "Resistivity Only";
+      state.chargeabilityUnit = validChargeUnits.includes(data.chargeabilityUnit) ? data.chargeabilityUnit : "mV/V";
+      state.rows = data.rows;
+
+      el("projectName").value = state.projectName;
+      el("surveyLocation").value = state.surveyLocation;
+      el("arrayType").value = state.arrayType;
+      el("surveyType").value = state.surveyType;
+      el("chargeabilityUnit").value = state.chargeabilityUnit;
+      const ipOn = state.surveyType === "Resistivity + IP";
+      el("ipUnitRow").style.display = ipOn ? "flex" : "none";
+      el("ipFieldsRow").style.display = ipOn ? "flex" : "none";
+      el("ipIntegrationRow").style.display = ipOn ? "flex" : "none";
+      el("multiplierRow").style.display = arrayNeedsMultiplier(state.arrayType) ? "flex" : "none";
+    el("multiplierCarryHint").style.display = arrayNeedsMultiplier(state.arrayType) ? "block" : "none";
+      updateFieldLabels();
+
+      recomputeBounds();
+      refreshSetupLock();
+      renderLog();
+      try { renderMap(); } catch (e) { /* map library unavailable (offline first run) — data is still restored */ }
+      renderLegend();
+      updateExportButtons();
+      if (el("vizOverlay").classList.contains("show")) renderCharts();
+  }
 
   el("btnLoadSession").addEventListener("click", () => el("loadSessionInput").click());
   el("loadSessionInput").addEventListener("change", e => {
@@ -2371,37 +2406,7 @@ const ERTInv = (function(){
     reader.onload = evt => {
       try{
         const data = JSON.parse(evt.target.result);
-        if (!Array.isArray(data.rows)) throw new Error("Invalid session file.");
-        const validTypes = ["Wenner","Schlumberger","Wenner-Schlumberger","Dipole-Dipole","Pole-Dipole","Pole-Pole"];
-        const validSurveyTypes = ["Resistivity Only","Resistivity + IP"];
-        const validChargeUnits = ["mV/V","mrad"];
-        state.projectName = data.projectName || "Untitled Project";
-        state.surveyLocation = data.surveyLocation || "Field Location";
-        state.arrayType = validTypes.includes(data.arrayType) ? data.arrayType : "Wenner";
-        state.surveyType = validSurveyTypes.includes(data.surveyType) ? data.surveyType : "Resistivity Only";
-        state.chargeabilityUnit = validChargeUnits.includes(data.chargeabilityUnit) ? data.chargeabilityUnit : "mV/V";
-        state.rows = data.rows;
-
-        el("projectName").value = state.projectName;
-        el("surveyLocation").value = state.surveyLocation;
-        el("arrayType").value = state.arrayType;
-        el("surveyType").value = state.surveyType;
-        el("chargeabilityUnit").value = state.chargeabilityUnit;
-        const ipOn = state.surveyType === "Resistivity + IP";
-        el("ipUnitRow").style.display = ipOn ? "flex" : "none";
-        el("ipFieldsRow").style.display = ipOn ? "flex" : "none";
-        el("ipIntegrationRow").style.display = ipOn ? "flex" : "none";
-        el("multiplierRow").style.display = arrayNeedsMultiplier(state.arrayType) ? "flex" : "none";
-    el("multiplierCarryHint").style.display = arrayNeedsMultiplier(state.arrayType) ? "block" : "none";
-        updateFieldLabels();
-
-        recomputeBounds();
-        refreshSetupLock();
-        renderLog();
-        renderMap();
-        renderLegend();
-        updateExportButtons();
-        if (el("vizOverlay").classList.contains("show")) renderCharts();
+        applySession(data);
         setStatus("sessionStatus", `Resumed session — ${state.rows.length} stations.`, "ok");
       }catch(err){
         setStatus("sessionStatus", "Could not load session: " + err.message, "err");
@@ -3378,8 +3383,103 @@ const ERTInv = (function(){
     }
   });
   el("installHintClose").addEventListener("click", () => el("installHint").classList.remove("show"));
+
+  // ================= update pop-up =================
+  // The service worker (sw.js) is re-checked on every launch, when the app returns to the
+  // foreground, and every 30 minutes. When a newer version has finished downloading, a banner
+  // offers "Update now". Readings are autosaved, so reloading for an update loses nothing.
+  let pendingWorker = null, reloadingForUpdate = false;
+  function showUpdateBanner(worker){
+    pendingWorker = worker;
+    el("updateBanner").classList.add("show");
+  }
+  el("btnUpdateNow").addEventListener("click", () => {
+    el("btnUpdateNow").disabled = true;
+    el("updateBannerText").textContent = "Updating… the app will reload in a moment.";
+    autosaveNow();
+    if (pendingWorker) pendingWorker.postMessage({ type: "SKIP_WAITING" });
+    else location.reload();
+    setTimeout(() => { if (!reloadingForUpdate) location.reload(); }, 4000); // fallback
+  });
+  el("btnUpdateLater").addEventListener("click", () => el("updateBanner").classList.remove("show"));
   if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0){
-    window.addEventListener("load", () => { navigator.serviceWorker.register("sw.js").catch(() => {}); });
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (reloadingForUpdate) return;
+      reloadingForUpdate = true;
+      autosaveNow();
+      location.reload();
+    });
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("sw.js").then(reg => {
+        window.__ertReg = reg;
+        if (reg.waiting && navigator.serviceWorker.controller) showUpdateBanner(reg.waiting);
+        reg.addEventListener("updatefound", () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener("statechange", () => {
+            if (nw.state === "installed" && navigator.serviceWorker.controller) showUpdateBanner(nw);
+          });
+        });
+        const check = () => { try { reg.update(); } catch (e) {} };
+        setInterval(check, 30 * 60 * 1000);
+        document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(); });
+        check();
+      }).catch(() => {});
+    });
+  }
+
+  // ================= autosave =================
+  // Everything entered is written to this device's local storage a moment after every change
+  // (and again when the app is hidden or closed), then restored on the next launch. Exports and
+  // backups are only downloaded when the user presses their buttons.
+  const AUTOSAVE_KEY = "ertFieldAssistant.autosave.v1";
+  const DRAFT_IDS = ["inMidpoint","inSpacing","inMultiplier","inC1P1","inResistance","inChargeability","inElevation","inDelayTime","inIPIntegration",
+    "posMode","manualLat","manualLon","baseLat","baseLon","baseAzimuth","startLat","startLon","endLat","endLon"];
+  let autosaveTimer = null, autosaveOk = true;
+  function scheduleAutosave(){ clearTimeout(autosaveTimer); autosaveTimer = setTimeout(autosaveNow, 250); }
+  function autosaveNow(){
+    clearTimeout(autosaveTimer);
+    try {
+      const draft = {};
+      DRAFT_IDS.forEach(id => { const n = document.getElementById(id); if (n) draft[id] = n.value; });
+      localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({
+        v: 1, savedAt: Date.now(),
+        projectName: state.projectName, surveyLocation: state.surveyLocation,
+        arrayType: state.arrayType, surveyType: state.surveyType, chargeabilityUnit: state.chargeabilityUnit,
+        rows: state.rows, draft
+      }));
+      autosaveOk = true;
+      el("autosaveReadout").textContent = `Autosave: saved on this device at ${new Date().toLocaleTimeString()} · ${state.rows.length} station${state.rows.length === 1 ? "" : "s"}.`;
+    } catch (e) {
+      autosaveOk = false;
+      el("autosaveReadout").textContent = "⚠ Autosave is unavailable in this browser (storage blocked or full). Use Save Session or Download Backup to keep your data.";
+    }
+  }
+  document.addEventListener("input", scheduleAutosave, true);
+  document.addEventListener("change", scheduleAutosave, true);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") autosaveNow(); });
+  window.addEventListener("pagehide", autosaveNow);
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {} // ask the browser not to evict it
+
+  function restoreAutosave(){
+    let raw = null;
+    try { raw = localStorage.getItem(AUTOSAVE_KEY); } catch (e) { autosaveOk = false; }
+    if (!raw) return false;
+    try {
+      const data = JSON.parse(raw);
+      if (!data || !Array.isArray(data.rows)) return false;
+      applySession(data);
+      const d = data.draft || {};
+      DRAFT_IDS.forEach(id => { const n = document.getElementById(id); if (n && d[id] !== undefined) n.value = d[id]; });
+      el("posMode").dispatchEvent(new Event("change"));
+      updateFieldLabels(); updateLivePreview(); updateAddButtonState();
+      const when = data.savedAt ? new Date(data.savedAt).toLocaleString() : "earlier";
+      if (data.rows.length){
+        showInstallHint(`Restored your autosaved survey: ${data.rows.length} station${data.rows.length === 1 ? "" : "s"} (last saved ${when}).`);
+        setStatus("sessionStatus", `Restored ${data.rows.length} stations from autosave.`, "ok");
+      }
+      return true;
+    } catch (e) { return false; }
   }
 
   // ---------------- init ----------------
@@ -3388,6 +3488,8 @@ const ERTInv = (function(){
   updateLivePreview();
   updateAddButtonState();
   updateExportButtons();
+  restoreAutosave();
+  autosaveNow();
 })();
 </script>
 </body>
